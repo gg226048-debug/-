@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>메디케어 스마트 예약</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { font-family: 'Noto Sans KR', sans-serif; }
+
+    .bubble-ai {
+      background: linear-gradient(135deg, #EFF6FF, #DBEAFE);
+      border-left: 3px solid #3B82F6;
+    }
+    .bubble-user {
+      background: linear-gradient(135deg, #2563EB, #1D4ED8);
+    }
+
+    .slot-btn { transition: all 0.15s ease; }
+    .slot-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(37,99,235,0.2); }
+    .slot-btn.selected { border-color: #2563EB !important; background: #EFF6FF !important; color: #1D4ED8 !important; }
+
+    .step-done   { background:#10B981; color:#fff; }
+    .step-active { background:#2563EB; color:#fff; }
+    .step-idle   { background:#E5E7EB; color:#6B7280; }
+
+    .line-done { background:#10B981; }
+
+    @keyframes fadeUp { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+    .fade-up { animation: fadeUp 0.25s ease; }
+
+    @keyframes dot { 0%,80%,100%{transform:scale(0)} 40%{transform:scale(1)} }
+    .dot1 { animation: dot 1.4s infinite ease-in-out; }
+    .dot2 { animation: dot 1.4s -0.16s infinite ease-in-out; }
+    .dot3 { animation: dot 1.4s -0.32s infinite ease-in-out; }
+
+    #chatLog { scrollbar-width:thin; scrollbar-color:#DBEAFE transparent; }
+    #chatLog::-webkit-scrollbar { width:4px; }
+    #chatLog::-webkit-scrollbar-thumb { background:#DBEAFE; border-radius:2px; }
+
+    @keyframes pulseGreen { 0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,.4)} 50%{box-shadow:0 0 0 10px rgba(16,185,129,0)} }
+    .pulse-green { animation: pulseGreen 1.8s infinite; }
+
+    .tab-date.active { background:#2563EB; color:#fff; }
+    .tab-date { transition:all 0.15s; }
+  </style>
+</head>
+<body class="bg-slate-50 min-h-screen">
+
+<!-- ───────────────── API KEY MODAL ───────────────── -->
+<div id="modalKey" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+  <div class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-sm mx-4 fade-up">
+    <div class="text-center mb-6">
+      <div class="w-14 h-14 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-3">
+        <svg class="w-7 h-7 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/>
+        </svg>
+      </div>
+      <h2 class="text-xl font-bold text-gray-800">시스템 초기화</h2>
+      <p class="text-xs text-gray-500 mt-1">OpenRouter API 키를 입력해 AI 상담을 시작합니다</p>
+    </div>
+    <input id="keyInput" type="password" placeholder="sk-or-v1-..."
+      class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 mb-2"
+      onkeydown="if(event.key==='Enter') startApp()" />
+    <p class="text-xs text-gray-400 mb-4 text-center">키는 브라우저 내에만 저장되며 외부로 전송되지 않습니다</p>
+    <button onclick="startApp()"
+      class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-colors">
+      시작하기
+    </button>
+  </div>
+</div>
+
+<!-- ───────────────── CONFIRM MODAL ───────────────── -->
+<div id="modalConfirm" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+  <div class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-sm mx-4 fade-up">
+    <div class="text-center mb-5">
+      <div class="w-14 h-14 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-3">
+        <svg class="w-7 h-7 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+      </div>
+      <h2 class="text-xl font-bold text-gray-800">예약 확인</h2>
+    </div>
+    <div id="confirmBody" class="bg-gray-50 rounded-xl p-4 text-sm space-y-2 mb-6"></div>
+    <div class="flex gap-3">
+      <button onclick="closeConfirm()" class="flex-1 py-3 border border-gray-200 text-gray-600 font-semibold rounded-xl hover:bg-gray-50 transition-colors">취소</button>
+      <button onclick="finalizeAppointment()" class="flex-1 py-3 bg-green-500 hover:bg-green-600 text-white font-semibold rounded-xl transition-colors">예약 확정</button>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────────── SUCCESS MODAL ───────────────── -->
+<div id="modalSuccess" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+  <div class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-sm mx-4 fade-up text-center">
+    <div class="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4 pulse-green">
+      <svg class="w-10 h-10 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+      </svg>
+    </div>
+    <h2 class="text-2xl font-bold text-gray-800 mb-2">예약 완료!</h2>
+    <div id="successBody" class="text-sm text-gray-600 mb-6"></div>
+    <button onclick="resetAll()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-colors">새 예약하기</button>
+  </div>
+</div>
+
+<!-- ───────────────── MAIN APP ───────────────── -->
+<div id="app" class="hidden min-h-screen flex flex-col">
+
+  <!-- HEADER -->
+  <header class="bg-white border-b border-gray-100 shadow-sm sticky top-0 z-10">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+
+      <!-- Logo -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+          </svg>
+        </div>
+        <div>
+          <p class="font-bold text-gray-800 text-base leading-tight">메디케어</p>
+          <p class="text-xs text-gray-400">스마트 진료 예약</p>
+        </div>
+      </div>
+
+      <!-- Progress Steps -->
+      <div class="flex items-center gap-1.5">
+        <div id="s1" class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold step-active transition-all">1</div>
+        <div id="l1" class="w-5 h-0.5 bg-gray-200 rounded transition-all"></div>
+        <div id="s2" class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold step-idle transition-all">2</div>
+        <div id="l2" class="w-5 h-0.5 bg-gray-200 rounded transition-all"></div>
+        <div id="s3" class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold step-idle transition-all">3</div>
+      </div>
+      <div class="hidden sm:flex items-center gap-4 text-xs text-gray-400">
+        <span id="label1" class="font-medium text-blue-600">문의 인식</span>
+        <span id="label2">일정 확인</span>
+        <span id="label3">예약 제안</span>
+      </div>
+
+      <!-- Settings -->
+      <button onclick="openKeyModal()" class="text-gray-400 hover:text-gray-600 transition-colors">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Step labels (mobile) -->
+    <div class="sm:hidden px-4 pb-2 flex justify-center gap-6 text-xs">
+      <span id="label1m" class="font-medium text-blue-600">① 문의 인식</span>
+      <span id="label2m" class="text-gray-400">② 일정 확인</span>
+      <span id="label3m" class="text-gray-400">③ 예약 제안</span>
+    </div>
+  </header>
+
+  <!-- BODY -->
+  <main class="flex-1 max-w-6xl mx-auto w-full px-4 py-5 flex gap-4">
+
+    <!-- ── Chat Panel ── -->
+    <section class="flex flex-col bg-white rounded-2xl shadow-sm border border-gray-100 w-full lg:w-[42%]">
+
+      <!-- Chat header -->
+      <div class="p-4 border-b border-gray-100 flex items-center gap-3">
+        <div class="w-9 h-9 bg-gradient-to-br from-blue-400 to-blue-600 rounded-full flex items-center justify-center">
+          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+          </svg>
+        </div>
+        <div>
+          <p class="font-semibold text-gray-800 text-sm">AI 예약 상담사</p>
+          <div class="flex items-center gap-1">
+            <span class="w-1.5 h-1.5 bg-green-400 rounded-full"></span>
+            <span class="text-xs text-gray-400">온라인 · OpenRouter Auto</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Messages -->
+      <div id="chatLog" class="flex-1 overflow-y-auto p-4 space-y-3" style="min-height:380px;max-height:460px;"></div>
+
+      <!-- Input -->
+      <div class="p-4 border-t border-gray-100">
+        <div class="flex gap-2">
+          <input id="msgInput" type="text" placeholder="증상이나 문의를 입력하세요..."
+            class="flex-1 px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            onkeydown="if(event.key==='Enter')sendMsg()" />
+          <button id="sendBtn" onclick="sendMsg()"
+            class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-xl transition-colors">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+            </svg>
+          </button>
+        </div>
+        <!-- Quick chips -->
+        <div id="chips" class="mt-3 flex flex-wrap gap-1.5">
+          <button onclick="quickMsg('두통과 어지러움이 있어요')" class="chip">두통/어지러움</button>
+          <button onclick="quickMsg('허리와 무릎이 아파요')" class="chip">허리/관절 통증</button>
+          <button onclick="quickMsg('피부에 발진이 생겼어요')" class="chip">피부 문제</button>
+          <button onclick="quickMsg('목이 아프고 열이 나요')" class="chip">목 아픔/발열</button>
+          <button onclick="quickMsg('눈이 충혈되고 침침해요')" class="chip">눈 불편</button>
+          <button onclick="quickMsg('아이가 열이 심해요')" class="chip">소아 증상</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Schedule Panel ── -->
+    <section class="hidden lg:flex flex-col gap-4 flex-1">
+
+      <!-- Doctor card -->
+      <div id="docCard" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+        <div id="docEmpty" class="text-center py-6 text-gray-300">
+          <svg class="w-10 h-10 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+              d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+          </svg>
+          <p class="text-sm">증상 입력 후 담당 의사가 배정됩니다</p>
+        </div>
+        <div id="docInfo" class="hidden"></div>
+      </div>
+
+      <!-- Slots card -->
+      <div id="slotCard" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 flex-1">
+        <div id="slotEmpty" class="text-center py-6 text-gray-300">
+          <svg class="w-10 h-10 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+              d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+          </svg>
+          <p class="text-sm">진료과 확인 후 예약 가능 시간이 표시됩니다</p>
+        </div>
+        <div id="slotContent" class="hidden">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-semibold text-gray-800 text-sm">예약 가능 시간</h3>
+            <span id="deptBadge" class="px-2.5 py-1 bg-blue-100 text-blue-700 text-xs font-medium rounded-full"></span>
+          </div>
+          <div id="dateTabs" class="flex gap-2 overflow-x-auto pb-1 mb-3"></div>
+          <div id="timeGrid" class="grid grid-cols-4 gap-2"></div>
+          <button id="bookBtn" onclick="openConfirm()"
+            class="hidden w-full mt-4 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-colors text-sm">
+            선택한 시간으로 예약하기 →
+          </button>
+        </div>
+      </div>
+
+    </section>
+  </main>
+</div>
+
+<style>
+  .chip { padding:4px 12px; background:#EFF6FF; color:#2563EB; font-size:12px; border-radius:999px; cursor:pointer; transition:background 0.15s; }
+  .chip:hover { background:#DBEAFE; }
+</style>
+
+<script>
+// ═══════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════
+const S = {
+  apiKey: '',
+  step: 1,
+  history: [],          // OpenRouter message history
+  dept: null,
+  symptoms: [],
+  urgency: '일반',
+  doctor: null,
+  selDate: null,
+  selTime: null,
+  appointments: JSON.parse(localStorage.getItem('appts') || '[]')
+};
+
+// ═══════════════════════════════════════════════════
+//  MOCK DATA
+// ═══════════════════════════════════════════════════
+function mkSlots(seed) {
+  const slots = {};
+  const now = new Date();
+  for (let d = 1; d <= 7; d++) {
+    const dt = new Date(now); dt.setDate(dt.getDate() + d);
+    if (dt.getDay() === 0 || dt.getDay() === 6) continue;
+    const key = dt.toISOString().slice(0,10);
+    const all = ['09:00','09:30','10:00','10:30','11:00','11:30','14:00','14:30','15:00','15:30','16:00','16:30'];
+    slots[key] = all.filter((_,i) => (seed * 7 + d * 3 + i) % 3 !== 0);
+  }
+  return slots;
+}
+
+const DOCTORS = [
+  { id:'d1',  name:'김철수', dept:'내과',        title:'내과 전문의',        exp:'15년', spec:'소화기·일반 내과',    slots: mkSlots(1) },
+  { id:'d2',  name:'이영희', dept:'내과',        title:'내과 전문의',        exp:'10년', spec:'심장·호흡기 내과',    slots: mkSlots(2) },
+  { id:'d3',  name:'박민준', dept:'정형외과',    title:'정형외과 전문의',    exp:'12년', spec:'척추·무릎·관절',      slots: mkSlots(3) },
+  { id:'d4',  name:'최수진', dept:'정형외과',    title:'정형외과 전문의',    exp:'8년',  spec:'스포츠 손상·어깨',    slots: mkSlots(4) },
+  { id:'d5',  name:'정하나', dept:'피부과',      title:'피부과 전문의',      exp:'9년',  spec:'일반·미용 피부과',    slots: mkSlots(5) },
+  { id:'d6',  name:'강동원', dept:'소아과',      title:'소아청소년과 전문의', exp:'11년', spec:'소아 일반·성장 발달', slots: mkSlots(6) },
+  { id:'d7',  name:'윤지아', dept:'안과',        title:'안과 전문의',        exp:'7년',  spec:'망막·백내장·라식',    slots: mkSlots(7) },
+  { id:'d8',  name:'홍기주', dept:'이비인후과',  title:'이비인후과 전문의',  exp:'13년', spec:'귀·코·목·편도',       slots: mkSlots(8) },
+  { id:'d9',  name:'신유나', dept:'산부인과',    title:'산부인과 전문의',    exp:'14년', spec:'여성 건강·임산부',     slots: mkSlots(9) },
+  { id:'d10', name:'임태양', dept:'응급의학과',  title:'응급의학과 전문의',  exp:'10년', spec:'응급 처치·중증 외상', slots: mkSlots(10) },
+];
+
+// ═══════════════════════════════════════════════════
+//  SYSTEM PROMPT
+// ═══════════════════════════════════════════════════
+const SYS = `당신은 병원 진료 예약 AI 도우미입니다. 환자의 증상을 파악해 진료과를 안내하고 예약을 도와줍니다.
+
+반드시 아래 JSON 형식으로만 응답하세요 (다른 텍스트 없이):
+{
+  "message": "환자에게 보낼 친근하고 공감적인 메시지 (2~3문장)",
+  "step": 1,
+  "dept": null,
+  "urgency": "일반",
+  "symptoms": [],
+  "ready": false
+}
+
+필드 설명:
+- step: 1(증상파악중), 2(진료과확정·일정안내), 3(예약제안단계)
+- dept: "내과"|"정형외과"|"피부과"|"소아과"|"안과"|"이비인후과"|"산부인과"|"응급의학과" 또는 null
+- urgency: "일반"|"긴급"|"응급"
+- symptoms: 파악된 증상 문자열 배열
+- ready: true이면 진료과 확정 완료
+
+진료과 결정 기준:
+두통·발열·감기·소화불량·복통·당뇨·고혈압 → "내과"
+골절·관절통·허리통증·무릎·디스크·운동손상 → "정형외과"
+피부발진·가려움·여드름·습진·두드러기 → "피부과"
+12세이하 소아·어린이 증상 → "소아과"
+시력저하·눈 통증·결막염·충혈 → "안과"
+귀통증·코막힘·목통증·편도염·코피 → "이비인후과"
+여성건강·생리불순·임신·부인과 → "산부인과"
+심한 흉통·호흡곤란·의식 저하·중증 외상 → "응급의학과" + urgency:"응급"
+
+응급 시에는 즉각 응급실·119 방문을 강력히 권고하는 메시지를 포함하세요.`;
+
+// ═══════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════
+window.onload = () => {
+  const saved = localStorage.getItem('or_key');
+  if (saved) { S.apiKey = saved; launchApp(); }
+};
+
+function startApp() {
+  const k = document.getElementById('keyInput').value.trim();
+  if (!k) return alert('API 키를 입력해주세요.');
+  S.apiKey = k;
+  localStorage.setItem('or_key', k);
+  document.getElementById('modalKey').classList.add('hidden');
+  launchApp();
+}
+
+function launchApp() {
+  document.getElementById('modalKey').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  addAI('안녕하세요! 메디케어 AI 예약 상담사입니다 😊\n\n어떤 증상이 있으신가요? 자세히 말씀해 주시면 적합한 진료과와 의사 선생님을 연결해 드리겠습니다.');
+}
+
+function openKeyModal() {
+  document.getElementById('keyInput').value = S.apiKey;
+  document.getElementById('modalKey').classList.remove('hidden');
+}
+
+// ═══════════════════════════════════════════════════
+//  CHAT
+// ═══════════════════════════════════════════════════
+function addAI(text) {
+  const log = document.getElementById('chatLog');
+  const d = document.createElement('div');
+  d.className = 'flex gap-2.5 fade-up';
+  d.innerHTML = `
+    <div class="w-8 h-8 bg-gradient-to-br from-blue-400 to-blue-600 rounded-full flex-shrink-0 flex items-center justify-center mt-0.5">
+      <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+          d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+      </svg>
+    </div>
+    <div class="bubble-ai rounded-2xl rounded-tl-none px-4 py-2.5 max-w-xs text-sm text-gray-700 whitespace-pre-line">${escHtml(text)}</div>`;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+
+function addUser(text) {
+  const log = document.getElementById('chatLog');
+  const d = document.createElement('div');
+  d.className = 'flex gap-2.5 justify-end fade-up';
+  d.innerHTML = `
+    <div class="bubble-user rounded-2xl rounded-tr-none px-4 py-2.5 max-w-xs text-sm text-white">${escHtml(text)}</div>
+    <div class="w-8 h-8 bg-gray-200 rounded-full flex-shrink-0 flex items-center justify-center mt-0.5">
+      <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+          d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+      </svg>
+    </div>`;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+
+function showTyping() {
+  const log = document.getElementById('chatLog');
+  const d = document.createElement('div');
+  d.id = 'typing';
+  d.className = 'flex gap-2.5 fade-up';
+  d.innerHTML = `
+    <div class="w-8 h-8 bg-gradient-to-br from-blue-400 to-blue-600 rounded-full flex-shrink-0 flex items-center justify-center">
+      <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+          d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/>
+      </svg>
+    </div>
+    <div class="bubble-ai rounded-2xl rounded-tl-none px-4 py-3 flex items-center gap-1">
+      <span class="w-2 h-2 bg-blue-400 rounded-full dot1 inline-block"></span>
+      <span class="w-2 h-2 bg-blue-400 rounded-full dot2 inline-block"></span>
+      <span class="w-2 h-2 bg-blue-400 rounded-full dot3 inline-block"></span>
+    </div>`;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+
+function hideTyping() { document.getElementById('typing')?.remove(); }
+
+// ═══════════════════════════════════════════════════
+//  SEND MESSAGE
+// ═══════════════════════════════════════════════════
+async function sendMsg() {
+  const inp = document.getElementById('msgInput');
+  const txt = inp.value.trim();
+  if (!txt) return;
+  inp.value = '';
+  setBtnState(true);
+  document.getElementById('chips').classList.add('hidden');
+
+  addUser(txt);
+  showTyping();
+
+  try {
+    const raw = await callAI(txt);
+    hideTyping();
+    const parsed = parseResp(raw);
+    addAI(parsed.message);
+    processAIResult(parsed);
+  } catch (e) {
+    hideTyping();
+    addAI(`연결 오류가 발생했습니다.\n\n${e.message}\n\nAPI 키와 네트워크를 확인해 주세요.`);
+  }
+
+  setBtnState(false);
+  document.getElementById('msgInput').focus();
+}
+
+function quickMsg(t) { document.getElementById('msgInput').value = t; sendMsg(); }
+function setBtnState(disabled) { document.getElementById('sendBtn').disabled = disabled; }
+
+// ═══════════════════════════════════════════════════
+//  OPENROUTER API
+// ═══════════════════════════════════════════════════
+async function callAI(userMsg) {
+  S.history.push({ role: 'user', content: userMsg });
+
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${S.apiKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': window.location.origin || 'https://medicare-booking.vercel.app',
+      'X-Title': '메디케어 진료 예약 시스템'
+    },
+    body: JSON.stringify({
+      model: 'openrouter/auto',
+      messages: [{ role:'system', content: SYS }, ...S.history],
+      temperature: 0.3,
+      max_tokens: 600
+    })
+  });
+
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`HTTP ${res.status}: ${err.slice(0,200)}`);
+  }
+
+  const data = await res.json();
+  const content = data.choices[0].message.content;
+  S.history.push({ role: 'assistant', content });
+  return content;
+}
+
+function parseResp(raw) {
+  try {
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (m) return JSON.parse(m[0]);
+  } catch (_) {}
+  return { message: raw, step: S.step, dept: null, urgency: '일반', symptoms: [], ready: false };
+}
+
+// ═══════════════════════════════════════════════════
+//  PROCESS AI RESULT
+// ═══════════════════════════════════════════════════
+function processAIResult(p) {
+  if (p.dept) {
+    S.dept = p.dept;
+    S.symptoms = p.symptoms || [];
+    S.urgency = p.urgency || '일반';
+  }
+
+  if (p.urgency === '응급') showEmergencyBanner();
+
+  if (p.ready && S.step === 1) {
+    goStep(2);
+    if (S.dept) showSchedule(S.dept);
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  STEP PROGRESS
+// ═══════════════════════════════════════════════════
+function goStep(n) {
+  S.step = n;
+  [1,2,3].forEach(i => {
+    const el = document.getElementById(`s${i}`);
+    const lbl = document.getElementById(`label${i}`);
+    const lblm = document.getElementById(`label${i}m`);
+    if (i < n) {
+      el.className = 'w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold step-done transition-all';
+    } else if (i === n) {
+      el.className = 'w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold step-active transition-all';
+      if(lbl) { lbl.className = 'font-medium text-blue-600'; }
+      if(lblm) { lblm.className = 'font-medium text-blue-600'; }
+    } else {
+      el.className = 'w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold step-idle transition-all';
+      if(lbl) { lbl.className = 'text-gray-400'; }
+      if(lblm) { lblm.className = 'text-gray-400'; }
+    }
+  });
+  if (n >= 2) document.getElementById('l1').className = 'w-5 h-0.5 rounded transition-all line-done';
+  if (n >= 3) document.getElementById('l2').className = 'w-5 h-0.5 rounded transition-all line-done';
+}
+
+// ═══════════════════════════════════════════════════
+//  SCHEDULE PANEL
+// ═══════════════════════════════════════════════════
+function showSchedule(dept) {
+  const docs = DOCTORS.filter(d => d.dept === dept);
+  if (!docs.length) return;
+  S.doctor = docs[0];
+  renderDocInfo(S.doctor, docs);
+  renderSlots(S.doctor);
+}
+
+function renderDocInfo(doc, peers) {
+  document.getElementById('docEmpty').classList.add('hidden');
+  const el = document.getElementById('docInfo');
+  el.classList.remove('hidden');
+  el.innerHTML = `
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-semibold text-gray-800 text-sm">담당 의사</h3>
+      <span class="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs rounded-full">${doc.dept}</span>
+    </div>
+    <div class="flex items-center gap-3 p-3 bg-blue-50 rounded-xl mb-3">
+      <div class="w-12 h-12 bg-gradient-to-br from-blue-400 to-blue-600 rounded-full flex items-center justify-center text-white font-bold text-lg">${doc.name[0]}</div>
+      <div>
+        <p class="font-bold text-gray-800">${doc.name} 선생님</p>
+        <p class="text-xs text-blue-600">${doc.title}</p>
+        <p class="text-xs text-gray-400">경력 ${doc.exp} · ${doc.spec}</p>
+      </div>
+    </div>
+    ${peers.length > 1 ? `<div>
+      <p class="text-xs text-gray-400 mb-1.5">다른 ${doc.dept} 의사 선택</p>
+      <div class="flex flex-wrap gap-1.5">${peers.map(d=>`
+        <button onclick="switchDoc('${d.id}')"
+          class="px-3 py-1 text-xs rounded-full border transition-colors ${d.id===doc.id?'border-blue-500 bg-blue-50 text-blue-700':'border-gray-200 text-gray-600 hover:border-blue-300'}">
+          ${d.name}
+        </button>`).join('')}
+      </div>
+    </div>` : ''}`;
+}
+
+function switchDoc(id) {
+  S.doctor = DOCTORS.find(d => d.id === id);
+  S.selDate = null; S.selTime = null;
+  renderDocInfo(S.doctor, DOCTORS.filter(d => d.dept === S.doctor.dept));
+  renderSlots(S.doctor);
+  document.getElementById('bookBtn').classList.add('hidden');
+}
+
+function renderSlots(doc) {
+  document.getElementById('slotEmpty').classList.add('hidden');
+  const sc = document.getElementById('slotContent');
+  sc.classList.remove('hidden');
+  document.getElementById('deptBadge').textContent = doc.dept;
+
+  const dates = Object.keys(doc.slots).sort();
+  if (!S.selDate || !doc.slots[S.selDate]) S.selDate = dates[0];
+
+  renderDateTabs(dates);
+  renderTimeGrid(doc.slots[S.selDate] || []);
+}
+
+function renderDateTabs(dates) {
+  const DAY = ['일','월','화','수','목','금','토'];
+  document.getElementById('dateTabs').innerHTML = dates.map(ds => {
+    const dt = new Date(ds + 'T00:00:00');
+    const active = ds === S.selDate;
+    return `<button onclick="pickDate('${ds}')"
+      class="tab-date flex-shrink-0 flex flex-col items-center px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all ${active?'active border-blue-600':'border-gray-100 bg-gray-50 text-gray-600 hover:bg-gray-100'}">
+      <span class="opacity-70">${DAY[dt.getDay()]}</span>
+      <span class="font-bold">${dt.getMonth()+1}/${dt.getDate()}</span>
+    </button>`;
+  }).join('');
+}
+
+function pickDate(ds) {
+  S.selDate = ds; S.selTime = null;
+  renderDateTabs(Object.keys(S.doctor.slots).sort());
+  renderTimeGrid(S.doctor.slots[ds] || []);
+  document.getElementById('bookBtn').classList.add('hidden');
+}
+
+function renderTimeGrid(times) {
+  const g = document.getElementById('timeGrid');
+  if (!times.length) {
+    g.innerHTML = '<p class="col-span-4 text-center text-xs text-gray-400 py-3">이 날은 예약 가능한 시간이 없습니다.</p>';
+    return;
+  }
+  g.innerHTML = times.map(t => `
+    <button onclick="pickTime('${t}')"
+      class="slot-btn px-2 py-2 border rounded-xl text-xs font-medium text-center cursor-pointer ${t===S.selTime?'selected':'border-gray-200 text-gray-600 hover:border-blue-300'}">
+      ${t}
+    </button>`).join('');
+}
+
+function pickTime(t) {
+  S.selTime = t;
+  renderTimeGrid(S.doctor.slots[S.selDate] || []);
+  document.getElementById('bookBtn').classList.remove('hidden');
+
+  if (S.step < 3) {
+    goStep(3);
+    const dt = new Date(S.selDate + 'T00:00:00');
+    const DAY = ['일요일','월요일','화요일','수요일','목요일','금요일','토요일'];
+    addAI(`${S.doctor.name} 선생님의 ${dt.getMonth()+1}월 ${dt.getDate()}일(${DAY[dt.getDay()]}) ${t} 시간을 선택하셨습니다!\n\n아래 '예약하기' 버튼을 눌러 예약을 확정해 주세요 😊`);
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  CONFIRM & FINALIZE
+// ═══════════════════════════════════════════════════
+function openConfirm() {
+  if (!S.selTime || !S.doctor || !S.selDate) return;
+  const dt = new Date(S.selDate + 'T00:00:00');
+  const DAY = ['일요일','월요일','화요일','수요일','목요일','금요일','토요일'];
+  const dateStr = `${dt.getFullYear()}년 ${dt.getMonth()+1}월 ${dt.getDate()}일 (${DAY[dt.getDay()]})`;
+
+  document.getElementById('confirmBody').innerHTML = `
+    <div class="flex justify-between py-1.5 border-b border-gray-100"><span class="text-gray-500">진료과</span><span class="font-medium">${S.doctor.dept}</span></div>
+    <div class="flex justify-between py-1.5 border-b border-gray-100"><span class="text-gray-500">담당 의사</span><span class="font-medium">${S.doctor.name} ${S.doctor.title}</span></div>
+    <div class="flex justify-between py-1.5 border-b border-gray-100"><span class="text-gray-500">날짜</span><span class="font-medium">${dateStr}</span></div>
+    <div class="flex justify-between py-1.5 border-b border-gray-100"><span class="text-gray-500">시간</span><span class="font-medium text-blue-600">${S.selTime}</span></div>
+    ${S.symptoms.length ? `<div class="flex justify-between py-1.5"><span class="text-gray-500">증상</span><span class="font-medium text-right max-w-[60%]">${S.symptoms.join(', ')}</span></div>` : ''}`;
+
+  document.getElementById('modalConfirm').classList.remove('hidden');
+}
+
+function closeConfirm() { document.getElementById('modalConfirm').classList.add('hidden'); }
+
+function finalizeAppointment() {
+  closeConfirm();
+  const dt = new Date(S.selDate + 'T00:00:00');
+  const DAY = ['일요일','월요일','화요일','수요일','목요일','금요일','토요일'];
+  const dateStr = `${dt.getFullYear()}년 ${dt.getMonth()+1}월 ${dt.getDate()}일 (${DAY[dt.getDay()]})`;
+
+  const appt = {
+    id: Date.now(),
+    doctor: S.doctor.name,
+    dept: S.doctor.dept,
+    date: S.selDate,
+    time: S.selTime,
+    symptoms: S.symptoms,
+    urgency: S.urgency,
+    at: new Date().toISOString()
+  };
+  S.appointments.push(appt);
+  localStorage.setItem('appts', JSON.stringify(S.appointments));
+
+  const no = String(appt.id).slice(-6);
+  document.getElementById('successBody').innerHTML = `
+    <div class="bg-green-50 rounded-xl p-4 mb-3 text-left space-y-1">
+      <p><span class="text-gray-500">진료과:</span> <span class="font-medium">${appt.dept}</span></p>
+      <p><span class="text-gray-500">담당의:</span> <span class="font-medium">${appt.doctor} 선생님</span></p>
+      <p><span class="text-gray-500">일시:</span> <span class="font-medium">${dateStr} ${appt.time}</span></p>
+    </div>
+    <p class="text-xs text-gray-400">예약번호: <span class="font-mono font-medium text-gray-600">#${no}</span></p>`;
+
+  document.getElementById('modalSuccess').classList.remove('hidden');
+  addAI(`예약이 완료되었습니다! 🎉\n\n${dateStr} ${S.selTime}에 ${S.doctor.name} 선생님 진료 예약이 확정되었습니다.\n내원 시 예약번호 #${no}를 안내해 주세요.`);
+}
+
+// ═══════════════════════════════════════════════════
+//  EMERGENCY
+// ═══════════════════════════════════════════════════
+function showEmergencyBanner() {
+  const log = document.getElementById('chatLog');
+  const d = document.createElement('div');
+  d.className = 'fade-up';
+  d.innerHTML = `
+    <div class="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-700">
+      <p class="font-bold mb-1">⚠️ 응급 상황 안내</p>
+      <p>즉시 <strong>119</strong> 또는 가까운 응급실로 이동해 주세요.</p>
+      <p class="mt-1">응급의료정보센터: <strong>1339</strong></p>
+    </div>`;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+
+// ═══════════════════════════════════════════════════
+//  RESET
+// ═══════════════════════════════════════════════════
+function resetAll() {
+  S.step = 1; S.history = []; S.dept = null; S.symptoms = [];
+  S.urgency = '일반'; S.doctor = null; S.selDate = null; S.selTime = null;
+
+  document.getElementById('modalSuccess').classList.add('hidden');
+  document.getElementById('chatLog').innerHTML = '';
+  document.getElementById('docEmpty').classList.remove('hidden');
+  document.getElementById('docInfo').classList.add('hidden');
+  document.getElementById('slotEmpty').classList.remove('hidden');
+  document.getElementById('slotContent').classList.add('hidden');
+  document.getElementById('chips').classList.remove('hidden');
+  document.getElementById('bookBtn').classList.add('hidden');
+  goStep(1);
+  addAI('안녕하세요! 메디케어 AI 예약 상담사입니다 😊\n\n어떤 증상이 있으신가요? 자세히 말씀해 주시면 적합한 진료과와 의사 선생님을 연결해 드리겠습니다.');
+}
+
+// ═══════════════════════════════════════════════════
+//  UTILS
+// ═══════════════════════════════════════════════════
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>
